@@ -1,0 +1,12 @@
+{
+  "name": "simple-mrb",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "小团队会议室预订管理（零依赖：node:http + node:sqlite）",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node test/smoke.mjs"
+  },
+  "engines": { "node": ">=24" }
+}

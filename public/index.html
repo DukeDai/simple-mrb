@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>会议室预订</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">会议室预订</div>
+    <div class="datenav">
+      <button id="prevDay" title="上一段">&#9664;</button>
+      <input type="date" id="datePicker">
+      <button id="nextDay" title="下一段">&#9654;</button>
+      <button id="today">今天</button>
+      <span id="weekday"></span>
+      <span class="viewtoggle">
+        <button id="viewDay" class="seg">日</button>
+        <button id="viewWeek" class="seg">周</button>
+      </span>
+    </div>
+    <div class="auth">
+      <span id="authBadge"></span>
+      <button id="authBtn"></button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="calwrap">
+      <div id="calHead" class="cal-head"></div>
+      <div id="calBody" class="cal-body"></div>
+      <p class="hint" id="calHint"></p>
+    </section>
+
+    <aside class="side">
+      <div class="card">
+        <h2 id="dayListTitle">当日预订</h2>
+        <ul id="dayList" class="list"></ul>
+      </div>
+
+      <div class="card" id="reqCard" hidden>
+        <h2>待处理申请 <span id="reqCount" class="count"></span></h2>
+        <ul id="reqList" class="list"></ul>
+      </div>
+
+      <div class="card" id="roomCard" hidden>
+        <h2>会议室 <button id="addRoomBtn" class="link">+ 新增</button></h2>
+        <ul id="roomList" class="list"></ul>
+      </div>
+
+      <div class="card actions">
+        <button id="bookBtn" class="primary"></button>
+      </div>
+    </aside>
+  </main>
+
+  <dialog id="dlg"><form id="dlgForm"></form></dialog>
+  <div id="toast"></div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
