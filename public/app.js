@@ -2,6 +2,7 @@
 const $ = (sel) => document.querySelector(sel);
 const DAY_HOUR_PX = 52;
 const WEEK_HOUR_PX = 30;
+const WG_ADD_PX = 20; // 周视角每列右侧留给「再订一间」的可点细条宽度
 const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ESC_MAP[c]);
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -246,6 +247,17 @@ async function refresh() {
 function activeRooms() { return state.rooms.filter((r) => r.active); }
 function roomOption(r) { return { value: r.id, label: r.code + (r.name ? ' · ' + r.name : '') }; }
 
+// 这个时段还空着的第一间会议室：「同一时间再订一间」时预选，避免一打开就撞车
+function firstFreeRoomId(startAt, endAt) {
+  const s = toMin(startAt);
+  const e = toMin(endAt);
+  for (const r of activeRooms()) {
+    const busy = state.bookings.some((b) => b.room_id === r.id && toMin(b.start_at) < e && s < toMin(b.end_at));
+    if (!busy) return r.id;
+  }
+  return null;
+}
+
 function calendarRooms() {
   const map = new Map();
   for (const r of state.rooms) map.set(r.id, r);
@@ -315,7 +327,15 @@ function bindCalEvents(root) {
       const startH = Number(col.dataset.startH);
       const mins = startH * 60 + Math.floor((e.clientY - rect.top) / hourPx) * 60;
       const roomAttr = col.dataset.room;
-      openBookingDialog(roomAttr === '' ? null : Number(roomAttr), mins, col.dataset.date);
+      const day = col.dataset.date;
+      if (roomAttr === '') {
+        // 周视角没指定会议室：优先预选这个时段还空着的一间，没有空闲的就不预选
+        const r = slotRange(mins);
+        const free = firstFreeRoomId(day + 'T' + r.start, day + 'T' + r.end);
+        openBookingDialog(free, mins, day, null, free ? { date: day, start: r.start, end: r.end, roomId: free } : null);
+        return;
+      }
+      openBookingDialog(Number(roomAttr), mins, day);
     });
   });
   root.querySelectorAll('.block').forEach((el) => {
@@ -477,16 +497,17 @@ function renderWeek() {
       const height = Math.max(16, (toMin(b.end_at) - toMin(b.start_at)) / 60 * WEEK_HOUR_PX - 1);
       const tip = b.room_code + ' ' + hhmm(b.start_at) + '–' + hhmm(b.end_at) + ' ' + b.title;
       html += '<div class="block chip" data-id="' + b.id + '" title="' + esc(tip) + '" style="top:' + top + 'px;height:' + height + 'px;' +
-        'left:calc(' + (it.lane * laneW) + '% + 1px);width:calc(' + laneW + '% - 2px);' +
+        'left:calc((100% - ' + WG_ADD_PX + 'px) * ' + (it.lane / lay.laneCount) + ' + 1px);width:calc((100% - ' + WG_ADD_PX + 'px) / ' + lay.laneCount + ' - 2px);' +
         'background:' + esc(b.room_color) + ';color:' + textOn(b.room_color) + '">' + esc(b.title) + '</div>';
     }
+    html += '<div class="wg-add" title="点这一条：在这个时段再订一间"></div>';
     return html + '</div>';
   }).join('');
 
   body.className = 'wg-body';
   body.innerHTML = timeCol + dayCols;
   bindCalEvents(body);
-  $('#calHint').textContent = hintText() + ' 颜色 = 会议室，色块点开看详情。';
+  $('#calHint').textContent = hintText() + ' 颜色 = 会议室，色块点开看详情；每列右侧细条可在同一时段再订一间。';
 }
 
 function renderDayList() {
@@ -703,12 +724,12 @@ const ROLE_OPTIONS = [
   { value: 'admin', label: '管理员（全部权限）' },
 ];
 
-function openBookingDialog(roomId, mins, date, editing) {
+function openBookingDialog(roomId, mins, date, editing, prefill) {
   const isEdit = !!editing;
-  const day = isEdit ? editing.start_at.slice(0, 10) : (date || state.date);
+  const day = isEdit ? editing.start_at.slice(0, 10) : ((prefill && prefill.date) || date || state.date);
   const range = isEdit
     ? { start: editing.start_at.slice(11, 16), end: editing.end_at.slice(11, 16) }
-    : slotRange(mins);
+    : (prefill ? { start: prefill.start, end: prefill.end } : slotRange(mins));
   const rooms = activeRooms();
 
   const timeFields = [
@@ -724,7 +745,7 @@ function openBookingDialog(roomId, mins, date, editing) {
       fields: [
         { name: 'requester', label: '你的名字', required: true, max: 40 },
         { name: 'title', label: '会议主题（干什么）', required: true, max: 120 },
-        { name: 'room_id', label: '希望的会议室', type: 'select', value: roomId == null ? '' : roomId,
+        { name: 'room_id', label: '希望的会议室', type: 'select', value: (prefill && prefill.roomId) || (roomId == null ? '' : roomId),
           options: [{ value: '', label: '任意，请管理员安排' }].concat(rooms.map(roomOption)) },
       ].concat(timeFields, [{ name: 'note', label: '备注（可不填）', max: 300 }]),
       extraHtml: '<p class="dlg-note" id="durationNote"></p>',
@@ -753,7 +774,7 @@ function openBookingDialog(roomId, mins, date, editing) {
   const roomChoices = isEdit && !rooms.some((r) => r.id === editing.room_id)
     ? state.rooms.filter((r) => r.id === editing.room_id).concat(rooms)
     : rooms;
-  const roomValue = isEdit ? editing.room_id : (roomId == null ? rooms[0].id : roomId);
+  const roomValue = isEdit ? editing.room_id : ((prefill && prefill.roomId) || (roomId == null ? rooms[0].id : roomId));
 
   async function submit(data) {
     const payload = {
@@ -819,10 +840,23 @@ function openBookingDetail(b) {
     fields: [],
     extraHtml: info,
     cancelText: '关闭',
-    extraActions: canManage
+    extraActions: '<button type="button" id="dlgSame">同一时间再订一间</button>' + (canManage
       ? '<button type="button" id="dlgEdit">编辑</button><button type="button" id="dlgDelete" class="danger">取消这条预订</button>'
-      : '',
+      : ''),
     onReady: (form) => {
+      const same = form.querySelector('#dlgSame');
+      if (same) {
+        same.onclick = () => {
+          $('#dlg').close();
+          const free = firstFreeRoomId(b.start_at, b.end_at);
+          openBookingDialog(free, toMin(b.start_at), b.start_at.slice(0, 10), null, {
+            date: b.start_at.slice(0, 10),
+            start: hhmm(b.start_at),
+            end: hhmm(b.end_at),
+            roomId: free,
+          });
+        };
+      }
       const del = form.querySelector('#dlgDelete');
       if (del) {
         del.onclick = async () => {

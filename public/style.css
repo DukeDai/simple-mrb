@@ -216,3 +216,12 @@ dialog::backdrop { background: rgba(15, 23, 42, 0.35); }
 .user-item .me { color: var(--muted); font-size: 12px; }
 .ical-url { width: 100%; font: inherit; font-size: 12px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; background: #f8fafc; }
 .ical-actions { display: flex; gap: 6px; margin: 6px 0; }
+
+/* 周视角：每列右侧细条，色块占满时也能在同一时段再订一间 */
+.wg-add { position: absolute; top: 0; bottom: 0; right: 0; width: 20px; border-left: 1px dashed #e3e6ea; }
+.wg-add::after { content: '＋'; position: absolute; top: 1px; left: 0; right: 0; text-align: center; font-size: 11px; color: #c3c8d0; }
+.wg-add:hover { background: #eef2ff; }
+.wg-add:hover::after { color: var(--accent); }
+
+/* hidden 属性必须压过 display:flex 这类显式 display，否则「不重复」时重复次数还会露出来 */
+[hidden] { display: none !important; }
