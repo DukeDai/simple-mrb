@@ -193,3 +193,26 @@ dialog::backdrop { background: rgba(15, 23, 42, 0.35); }
 .chip { border-radius: 4px; padding: 1px 4px; font-size: 11px; line-height: 1.35; white-space: nowrap; text-overflow: ellipsis; }
 .day-sep { color: var(--muted); font-size: 12px; padding-top: 6px; border-top: 1px dashed var(--line); }
 .dlg-note { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
+
+/* 现在状态条 */
+.nowbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 16px; background: #eef2ff; border-bottom: 1px solid var(--line); font-size: 13px; }
+.now-time { font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+.now-item { display: inline-flex; align-items: center; gap: 4px; }
+.now-item i { font-style: normal; color: var(--muted); }
+.now-sep { color: var(--muted); }
+
+/* 冲突时的替代会议室 */
+.alt-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.alt { padding: 3px 8px; font-size: 12px; }
+
+/* 申请超时提醒 */
+.req.overdue { border-color: var(--danger); background: #fef2f2; }
+.overdue-banner { background: var(--danger); color: #fff; border-radius: 6px; padding: 4px 8px; font-size: 12px; margin-bottom: 8px; }
+
+/* 成员与日历订阅 */
+.role-badge { font-size: 11px; border-radius: 4px; padding: 0 5px; border: 1px solid var(--line); color: var(--muted); }
+.role-badge.admin { color: var(--accent); border-color: var(--accent); }
+.user-item.off { opacity: 0.5; }
+.user-item .me { color: var(--muted); font-size: 12px; }
+.ical-url { width: 100%; font: inherit; font-size: 12px; padding: 5px 6px; border: 1px solid var(--line); border-radius: 6px; background: #f8fafc; }
+.ical-actions { display: flex; gap: 6px; margin: 6px 0; }

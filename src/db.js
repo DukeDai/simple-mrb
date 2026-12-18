@@ -7,10 +7,13 @@ export const SCHEMA = [
   "PRAGMA journal_mode = WAL;",
   "PRAGMA foreign_keys = ON;",
   "",
-  "CREATE TABLE IF NOT EXISTS admin (",
-  "  id INTEGER PRIMARY KEY CHECK (id = 1),",
+  "-- 账号：role = admin（管理员）| member（成员，可自助预订）",
+  "CREATE TABLE IF NOT EXISTS users (",
+  "  id INTEGER PRIMARY KEY AUTOINCREMENT,",
   "  username TEXT NOT NULL UNIQUE,",
   "  password_hash TEXT NOT NULL,",
+  "  role TEXT NOT NULL CHECK (role IN ('admin','member')),",
+  "  active INTEGER NOT NULL DEFAULT 1,",
   "  created_at TEXT NOT NULL",
   ");",
   "",
@@ -36,6 +39,7 @@ export const SCHEMA = [
   "  title TEXT NOT NULL,",
   "  start_at TEXT NOT NULL,",
   "  end_at TEXT NOT NULL,",
+  "  owner TEXT,",
   "  created_at TEXT NOT NULL,",
   "  CHECK (start_at < end_at)",
   ");",
@@ -81,12 +85,31 @@ export const SCHEMA = [
   "  decided_at TEXT",
   ");",
   "CREATE INDEX IF NOT EXISTS idx_requests_status ON requests(status, created_at);",
+  "",
+  "CREATE TABLE IF NOT EXISTS settings (",
+  "  key TEXT PRIMARY KEY,",
+  "  value TEXT NOT NULL",
+  ");",
   ""
 ].join("\n");
+
+// 老库升级：单管理员表 admin -> users；bookings 补 owner 列
+function migrate(db) {
+  const legacy = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'admin'").get();
+  if (legacy) {
+    const rows = db.prepare('SELECT username, password_hash, created_at FROM admin').all();
+    const ins = db.prepare("INSERT OR IGNORE INTO users(username, password_hash, role, active, created_at) VALUES (?, ?, 'admin', 1, ?)");
+    for (const r of rows) ins.run(r.username, r.password_hash, r.created_at);
+    db.exec('DROP TABLE admin');
+  }
+  const cols = db.prepare('PRAGMA table_info(bookings)').all().map((c) => c.name);
+  if (cols.indexOf('owner') < 0) db.exec('ALTER TABLE bookings ADD COLUMN owner TEXT');
+}
 
 export function openDb(file) {
   mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  migrate(db);
   return db;
 }

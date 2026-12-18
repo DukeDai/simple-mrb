@@ -6,9 +6,9 @@
 
 小公司几个会议室的预订协调。数据全部留在本机 sqlite，不依赖任何外部服务。
 
-做：会议室管理（编号 + 颜色）、日历查看、管理员预订、访客只读查看 + 提交申请、管理员处理申请。
+做：会议室管理（编号 + 颜色）、日历查看、管理员与成员预订、访客只读查看 + 提交申请、管理员处理申请、冲突时推荐替代会议室、预订编辑、只读日历订阅、待处理申请超时提醒。
 
-不做：多用户账号体系、邮件或日历同步、无限期周期会议（重复上限 5 次，见 F10）、跨天预订、多级审批。
+不做：邮件通知、双向日历同步（只给只读订阅，见 F15）、无限期周期会议（重复上限 5 次，见 F10）、跨天预订、多级审批、完整账号体系（只有管理员/成员两种角色，见 F14）。
 
 ## 2. 运行
 
@@ -18,24 +18,28 @@
   - PORT，默认 3210
   - HOST，默认 127.0.0.1（只监听本机）
   - MRB_DB，默认 ./data/mrb.sqlite
+  - MRB_REQUEST_SLA_HOURS，待处理申请等多久算超时，默认 4（小时）
 - 让同事在局域网访问：HOST=0.0.0.0 npm start（启动时会打印局域网地址）。
 - 测试：npm test（真实起服务 + 真实 HTTP + 直接打开数据库断言不变量）。
+- 老库升级：启动时自动迁移（F17），不需要手动操作。
 
 ## 3. 角色
 
-- 管理员：全系统只有一个，第一次启动时由使用者初始化。
-- 访客：不需要登录。
+- 管理员（admin）：第一次启动时由使用者初始化第一个，之后可由其他管理员新增。管会议室、账号、申请、订阅设置；可预订，可改、可取消任何人的预订。
+- 成员（member）：由管理员创建。可自助预订，可改、可取消自己的预订；不能管会议室、账号、申请、订阅设置，不能碰别人的预订。
+- 访客：不需要登录，只能查看和提交申请。
 
 ## 4. 功能规格
 
 F1 初始化
-- 库里没有管理员时，页面入口显示"初始化管理员"，填账号 + 密码（至少 8 位）后创建并自动登录。
-- 已有管理员后，初始化接口必须拒绝（409），页面不再出现该入口。
+- 库里没有账号时，页面入口显示"初始化管理员"，填账号 + 密码（至少 8 位）后创建并自动登录。
+- 已有账号后，初始化接口必须拒绝（409），页面不再出现该入口。
 
 F2 登录与登出
 - 密码用 scrypt 加盐散列，库里不得出现明文。
 - 会话用 HttpOnly + SameSite=Strict 的 cookie，12 小时有效；库里只存令牌的 sha256。
 - 同一 IP 5 分钟内失败 5 次后拒绝登录（429）。
+- 账号被停用后登录必须拒绝（403），已发出的会话立即失效。
 
 F3 会议室
 - 管理员可新增、编辑：编号（1–16 字符，全局唯一）、颜色（#RRGGBB）、名称（可选）。
@@ -43,9 +47,9 @@ F3 会议室
 - 有预订记录的会议室不能删除，只能停用。
 
 F4 预订
-- 管理员在日历上选日期和时间窗，填写标题（谁、干什么），指定会议室，保存。
+- 管理员和成员在日历上选日期和时间窗，填写标题（谁、干什么），指定会议室，保存；预订人记为当前账号。
 - 时间选择方式见 F8：点日历定日期，开始和结束时间用 15 分钟档下拉选。
-- 取消预订只有管理员能做。
+- 取消预订：管理员可取消任何人的，成员只能取消自己的。
 
 F5 不重叠（硬约束）
 - 同一会议室任意两条预订的时间不得重叠：start_a < end_b 且 start_b < end_a 视为重叠。
@@ -58,7 +62,7 @@ F6 访客
 
 F7 处理申请
 - 管理员看到待处理申请，可"批准并排期"（选定会议室）或拒绝。
-- 批准时若目标会议室时段冲突，必须拒绝且申请保持 pending，不得产生半成品。
+- 批准时若目标会议室时段冲突，必须拒绝且申请保持 pending，不得产生半成品；同时按 F12 给出替代会议室。
 
 F8 时间规则
 - 一律本地时间字符串 YYYY-MM-DDTHH:MM（定宽，字典序等于时间序）。
@@ -74,37 +78,82 @@ F9 视角
 - 前后翻页：日视角按 1 天，周视角按 7 天；周视角的侧栏列出整周预订并按日期分组。
 
 F10 重复预订
-- 只对管理员预订开放，访客申请不支持重复。
+- 只对登录用户（管理员、成员）开放，访客申请不支持重复。
 - 方式：每天、每个工作日（跳过周六周日）、每周同一天。
 - 总次数（含第一次）上限 5，超过 5 次必须拒绝。
 - 界面在保存前预览将要创建的全部日期。
 - 所有日期在一次事务里写入：任何一天冲突就整批回滚，不留半成品，报错要指出冲突的那天和时段。
 
+F11 现在状态条
+- 页面顶部常驻一条"现在"状态条：当前时间、正在进行的会议（会议室、标题、结束时间）、今天接下来的会议（按开始时间，最多 3 场）。
+- 数据来自 GET /api/now，页面每分钟自动刷新；没有会议时明确显示"现在没有会议"。
+- 状态条对所有人可见（含访客），只读。
+
+F12 冲突时的替代会议室
+- 新增、编辑预订或批准申请时若时段冲突，409 响应里必须带 conflict（撞上的那条预订）和 alternatives：该时段还空着的、启用中的会议室（不含冲突的那间）。
+- 界面把 alternatives 渲染成"改到 XX"按钮，点一下就换会议室重新提交；一个空闲的都没有时明确提示"这个时段没有其他空闲会议室"。
+- 换会议室重新提交成功后弹窗必须关闭；再次冲突时重新显示原因和新的替代列表。
+
+F13 预订编辑
+- 详情弹窗里提供"编辑"：可改标题、改日期时间、换会议室，保存时同样走不重叠校验（应用层 + 触发器）。
+- 冲突时与新增一样按 F12 给出替代会议室。
+- 编辑只影响这一条，不带重复字段；不能通过编辑改成跨天或结束早于开始。
+- 权限：管理员可编辑任何预订，成员只能编辑自己的（owner 相同），否则 403。
+
+F14 成员账号
+- 管理员可新增账号：账号名（唯一）、密码（至少 8 位）、角色（member 或 admin）。
+- 管理员可编辑账号：改角色、停用/启用、重设密码；可删除账号。
+- 硬约束：不能停用或降级自己；不能删除自己；至少保留一个启用中的管理员（违反一律 409）。
+- 停用或删除账号时，该账号的会话立即失效。
+- 预订记录预订人（owner）；成员只能改、取消自己的预订，别人的一律 403。
+
+F15 iCal 只读订阅
+- 管理员可生成订阅链接 /ical/<令牌>.ics，可重新生成、可撤销；重新生成或撤销后旧链接立即 404。
+- 链接凭令牌访问，不需要登录，只读：返回 text/calendar，包含过去 30 天到未来 365 天内的预订，每条含标题、会议室、预订人。
+- 只有管理员能查看、生成、撤销订阅设置。
+- 令牌明文存在 settings 表：泄露只能看到会议信息，不能改任何数据。
+
+F16 待处理申请超时提醒
+- GET /api/requests 对每条申请返回已等待小时数（age_hours，保留一位小数）和是否超时（overdue：仅 pending 且等待时间达到阈值），并返回当前阈值 sla_hours。
+- 界面：待处理申请卡片顶部显示超时横幅，超时的申请标红并注明"（超时）"。
+- 阈值由环境变量 MRB_REQUEST_SLA_HOURS 决定，默认 4 小时；测试用 0 表示所有待处理申请都算超时。
+
+F17 老库升级
+- 启动时自动迁移：老的单管理员表 admin 迁进 users（角色 admin，密码散列原样保留）并删除 admin 表；bookings 没有 owner 列时补上。
+- 迁移不得丢数据：会议室、预订、申请原样保留；老管理员用原密码可登录；owner 为空的老预订管理员仍可编辑。
+
 ## 5. 数据模型
 
-- admin(id 固定为 1, username, password_hash, created_at)
+- users(id, username 唯一, password_hash, role admin|member, active, created_at)
 - sessions(token_hash 主键, username, created_at, expires_at)
 - rooms(id, code 唯一, name, color, active, created_at)
-- bookings(id, room_id, title, start_at, end_at, created_at) + 两个防重叠触发器
+- bookings(id, room_id, title, start_at, end_at, owner, created_at) + 两个防重叠触发器
 - requests(id, requester, title, room_id, start_at, end_at, note, status, booking_id, created_at, decided_at)
+- settings(key 主键, value)
 
 ## 6. 接口
 
-- GET /api/bootstrap：初始化状态与当前身份
-- POST /api/setup：创建唯一管理员（仅未初始化时）
+- GET /api/bootstrap：初始化状态、当前身份、request_sla_hours
+- POST /api/setup：创建第一个管理员（仅未初始化时）
 - POST /api/login、POST /api/logout
+- GET /api/now（公开）：now、current（进行中）、next（今天接下来最多 3 场）
 - GET /api/rooms（访客只看到启用中的）；POST /api/rooms、PATCH /api/rooms/:id、DELETE /api/rooms/:id（管理员）
 - GET /api/bookings?date=YYYY-MM-DD 或 ?from=&to=（公开）
-- POST /api/bookings（管理员；可选 repeat_mode=none|daily|weekdays|weekly 与 repeat_count=1..5；返回 booking 与 bookings 数组）、DELETE /api/bookings/:id（管理员）
-- POST /api/requests（公开）；GET /api/requests（管理员）
+- POST /api/bookings（登录用户；owner 记为当前账号；可选 repeat_mode=none|daily|weekdays|weekly 与 repeat_count=1..5；返回 booking 与 bookings 数组）
+- PATCH /api/bookings/:id、DELETE /api/bookings/:id（管理员或预订人）
+- POST /api/requests（公开）；GET /api/requests（管理员，带 age_hours、overdue、sla_hours）
 - POST /api/requests/:id/approve、POST /api/requests/:id/reject（管理员）
+- GET /api/users、POST /api/users、PATCH /api/users/:id、DELETE /api/users/:id（管理员）
+- GET /api/ical、POST /api/ical、DELETE /api/ical（管理员）
+- GET /ical/<令牌>.ics（公开，只读）
 
-错误码约定：400 VALIDATION_FAILED、401 UNAUTHORIZED、404 NOT_FOUND、409 业务冲突（ROOM_TIME_CONFLICT / ROOM_CODE_TAKEN / ROOM_INACTIVE / ALREADY_INITIALIZED / REQUEST_ALREADY_DECIDED）、429 TOO_MANY_ATTEMPTS。
+错误码约定：400 VALIDATION_FAILED、401 UNAUTHORIZED / INVALID_CREDENTIALS、403 FORBIDDEN / ACCOUNT_DISABLED、404 NOT_FOUND、409 业务冲突（ROOM_TIME_CONFLICT / ROOM_CODE_TAKEN / ROOM_INACTIVE / ROOM_NOT_FOUND / BOOKING_NOT_FOUND / REQUEST_NOT_FOUND / USER_NOT_FOUND / ALREADY_INITIALIZED / REQUEST_ALREADY_DECIDED / USERNAME_TAKEN / CANNOT_LOCK_SELF / CANNOT_DELETE_SELF / LAST_ADMIN）、429 TOO_MANY_ATTEMPTS。ROOM_TIME_CONFLICT 必须带 conflict 与 alternatives。
 
 ## 7. 验收
 
-- npm test 全绿（34 项）。
-- 浏览器实测：初始化管理员 -> 建会议室 -> 预订 -> 访客只读 -> 访客申请 -> 管理员批准。
+- npm test 全绿（59 项）。
+- 浏览器实测：初始化管理员 -> 建会议室 -> 预订 -> 状态条显示进行中与下一场 -> 冲突时给替代并一键改订 -> 编辑预订 -> 访客只读 -> 访客申请 -> 超时提醒 -> 管理员批准 -> 成员账号（登录、自助预订、改自己的、碰别人的被拒）-> iCal 订阅链接可取到日历内容。
+- 老库升级：在老结构（admin 表、bookings 无 owner 列）的库上启动，管理员可登录、数据不丢。
 
 ## 8. 变更纪律
 
